@@ -6,7 +6,8 @@
  * - Deadline: live countdown coloured by urgency (sorted most urgent first by default)
  * - AI verdict: FIGHT/SETTLE badge with a confidence bar
  * - Flags: a shield warning when buyer text tried to manipulate the AI
- * Clicking a row opens the dispute's case file. Filtering and sorting are AG Grid built-ins.
+ * Clicking a row opens the dispute's case file (under `hrefBase`: /disputes for real sandbox
+ * disputes, /demo for the synthetic demo). Filtering and sorting are AG Grid built-ins.
  */
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -48,7 +49,7 @@ const theme = themeQuartz.withParams({
   rowHoverColor: "#eef2ff",
 });
 
-export function InboxGrid({ rows }: { rows: InboxRow[] }) {
+export function InboxGrid({ rows, hrefBase = "/disputes" }: { rows: InboxRow[]; hrefBase?: string }) {
   const router = useRouter();
 
   const columns = useMemo<ColDef<InboxRow>[]>(
@@ -127,7 +128,7 @@ export function InboxGrid({ rows }: { rows: InboxRow[] }) {
       defaultColDef={{ sortable: true, resizable: true }}
       domLayout="autoHeight"
       rowClass="cursor-pointer"
-      onRowClicked={(e) => e.data && router.push(`/disputes/${encodeURIComponent(e.data.id)}`)}
+      onRowClicked={(e) => e.data && router.push(`${hrefBase}/${encodeURIComponent(e.data.id)}`)}
       overlayNoRowsTemplate="No disputes yet. File one as the sandbox buyer, or click Sync from PayPal."
     />
   );

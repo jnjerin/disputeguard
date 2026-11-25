@@ -4,11 +4,14 @@
  * plus the webhook events received and whether their signatures verified. The money trail.
  */
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { paypalConsoleEnabled } from "@/lib/features";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export default async function AuditPage() {
+  if (!paypalConsoleEnabled()) redirect("/demo");
   const [events, hooks] = await Promise.all([
     db.auditEvent.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
     db.webhookEvent.findMany({ orderBy: { receivedAt: "desc" }, take: 50, select: { id: true, eventType: true, resourceId: true, verified: true, verifyStatus: true, receivedAt: true } }),

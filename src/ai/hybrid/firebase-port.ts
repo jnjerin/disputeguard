@@ -43,6 +43,15 @@ export async function localAvailability(): Promise<LocalAvailability> {
   return a === "available" || a === "downloadable" || a === "downloading" || a === "unavailable" ? a : "unavailable";
 }
 
+/**
+ * Starts (or waits for) the on-device model download. Chrome only allows this after a user
+ * gesture, so call it from a click handler. `onProgress` receives 0..1.
+ */
+export async function prepareLocalModel(onProgress: (p: number) => void): Promise<void> {
+  const model = getGenerativeModel(getFirebaseAI(), { mode: InferenceMode.ONLY_ON_DEVICE, inCloudParams: { model: CLOUD_MODEL } });
+  await model.initializeDeviceModel(onProgress);
+}
+
 export const firebaseTriagePort: TriagePort = {
   localAvailability,
 

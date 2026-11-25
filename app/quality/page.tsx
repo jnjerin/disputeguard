@@ -1,9 +1,11 @@
 /**
  * PURPOSE
- * "Agent quality" page: the eval scorecard (from `npm run eval`) plus live production stats from
+ * "Agent quality" page: the stored eval scorecard plus live stats from
  * real agent runs. Shows that the agent is measured, not just demoed: decision accuracy against
  * labelled cases, prompt-injection catch rate, false alarms, cost and latency per dispute.
  */
+import { redirect } from "next/navigation";
+import { paypalConsoleEnabled } from "@/lib/features";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +13,7 @@ export const dynamic = "force-dynamic";
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "-");
 
 export default async function QualityPage() {
+  if (!paypalConsoleEnabled()) redirect("/demo");
   const latest = await db.evalResult.findFirst({ orderBy: { createdAt: "desc" }, select: { runId: true, createdAt: true } });
   const results = latest ? await db.evalResult.findMany({ where: { runId: latest.runId }, orderBy: { caseId: "asc" } }) : [];
   const runs = await db.agentRun.findMany({ where: { status: "ok" }, select: { costUsd: true, latencyMs: true, injectionDetected: true } });
@@ -36,7 +39,7 @@ export default async function QualityPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Agent quality</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Labelled eval set run against the real agent (Meta Muse Spark). {latest ? `Last run ${latest.createdAt.toLocaleString()}.` : "No eval run yet: run npm run eval."}
+          Stored results of the labelled decision eval set. {latest ? `Last stored run ${latest.createdAt.toLocaleString()}.` : "No eval results stored yet."}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -4,6 +4,8 @@
  * from Postgres, computes the headline tiles (open disputes, due within 72 h, money at risk,
  * injection attempts), and hands rows to the AG Grid inbox.
  */
+import { redirect } from "next/navigation";
+import { paypalConsoleEnabled } from "@/lib/features";
 import { db } from "@/lib/db";
 import { money } from "@/lib/format";
 import { InboxGrid, type InboxRow } from "./inbox-grid";
@@ -12,6 +14,7 @@ import { SyncButton } from "./sync-button";
 export const dynamic = "force-dynamic";
 
 export default async function InboxPage() {
+  if (!paypalConsoleEnabled()) redirect("/demo");
   const disputes = await db.dispute.findMany({
     orderBy: { sellerResponseDueAt: "asc" },
     include: {

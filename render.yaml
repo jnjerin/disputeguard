@@ -14,12 +14,22 @@ services:
         value: "22"
       - key: DATABASE_URL
         sync: false
-      - key: MODEL_API_KEY
+      - key: ENABLE_PAYPAL_CONSOLE
+        value: "false"
+      # Firebase web config: public identifiers, set in the dashboard. Next.js inlines
+      # NEXT_PUBLIC_* values at BUILD time, so redeploy after changing them.
+      - key: NEXT_PUBLIC_FIREBASE_API_KEY
         sync: false
-      - key: META_BASE_URL
-        value: https://api.meta.ai/v1
-      - key: META_MODEL
-        value: muse-spark-1.3
+      - key: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_APP_ID
+        sync: false
+      - key: NEXT_PUBLIC_RECAPTCHA_ENTERPRISE_SITE_KEY
+        sync: false
+      - key: NEXT_PUBLIC_GEMINI_CLOUD_MODEL
+        value: gemini-3.5-flash-lite
       - key: PAYPAL_CLIENT_ID
         sync: false
       - key: PAYPAL_CLIENT_SECRET

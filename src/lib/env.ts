@@ -22,11 +22,6 @@ const required = (name: string) =>
   z.string({ error: `fill in ${name}= in .env` }).min(1, `fill in ${name}= in .env`);
 
 const schemas = {
-  meta: z.object({
-    MODEL_API_KEY: required("MODEL_API_KEY"),
-    META_BASE_URL: z.string().url().default("https://api.meta.ai/v1"),
-    META_MODEL: z.string().default("muse-spark-1.3"),
-  }),
   paypal: z.object({
     PAYPAL_CLIENT_ID: required("PAYPAL_CLIENT_ID"),
     PAYPAL_CLIENT_SECRET: required("PAYPAL_CLIENT_SECRET"),

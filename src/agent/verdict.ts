@@ -1,4 +1,4 @@
-﻿/**
+/**
  * PURPOSE
  * The agent's "case file": the structured verdict it must return for every dispute.
  * The same shape is defined twice on purpose:

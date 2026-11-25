@@ -20,11 +20,20 @@
  */
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { TriageRecord } from "@/ai/hybrid/outcome-schema";
+import { buyerTexts } from "@/agent/dispute-text";
+import { scanForInjection } from "@/agent/injection";
+import { Verdict } from "@/agent/verdict";
 import { db } from "@/lib/db";
 import { allowedActions, upsertDisputeFromPayPal } from "@/lib/disputes";
+import { CONSOLE_DISABLED_MESSAGE, paypalConsoleEnabled } from "@/lib/features";
 import { paypal, PayPalError } from "@/lib/paypal";
 
 export type ActionState = { ok: boolean; message: string } | null;
+
+/** Every action here is part of the PayPal console; refuse them all when it is disabled. */
+const disabled = (): ActionState => (paypalConsoleEnabled() ? null : { ok: false, message: CONSOLE_DISABLED_MESSAGE });
 
 /** Single demo merchant for the MVP (no login yet; see README). */
 const ACTOR = "demo-merchant";
@@ -43,6 +52,8 @@ async function guardedWrite(
   call: () => Promise<unknown>,
   amount?: string | null,
 ): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
   try {
     const fresh = await upsertDisputeFromPayPal(disputeId);
     if (!allowedActions(fresh.raw).has(linkRel)) {
@@ -66,7 +77,61 @@ async function guardedWrite(
 
 // ---------- read / local ----------
 
+/**
+ * Stores an analysis that ran in the merchant's browser. The browser is untrusted, so:
+ * - the payload is validated with zod (shape and size limits) before anything is stored;
+ * - the injection pre-scan is recomputed here from the dispute in our database, not taken
+ *   from the client;
+ * - the stored verdict is only a recommendation and a draft: every PayPal write still goes
+ *   through guardedWrite after a merchant click.
+ */
+const AgentRunPayload = z.object({
+  triage: TriageRecord.nullable(),
+  agent: z.object({
+    verdict: Verdict,
+    steps: z.array(z.object({ step: z.number(), kind: z.enum(["tool", "model", "note"]), name: z.string().max(200), detail: z.string().max(2000), ms: z.number().optional() })).max(60),
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    latencyMs: z.number().nonnegative(),
+    model: z.string().max(100),
+    sentToCloud: z.array(z.string().max(300)).max(30),
+  }),
+});
+
+export async function saveAgentRun(disputeId: string, payload: unknown): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
+  const parsed = AgentRunPayload.safeParse(payload);
+  if (!parsed.success) return { ok: false, message: `Analysis rejected by the server: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` };
+  const dispute = await db.dispute.findUnique({ where: { id: disputeId }, select: { raw: true } });
+  if (!dispute) return { ok: false, message: "Unknown dispute" };
+
+  const { triage, agent } = parsed.data;
+  const prescan = scanForInjection(buyerTexts(dispute.raw as Record<string, unknown>));
+  await db.agentRun.create({
+    data: {
+      disputeId,
+      status: "ok",
+      model: agent.model,
+      decision: agent.verdict.decision,
+      confidence: agent.verdict.confidence,
+      injectionDetected: agent.verdict.injection.detected || prescan.length > 0,
+      verdict: { ...agent.verdict, prescan, trigger: "browser", pipeline: { triage, sentToCloud: agent.sentToCloud } } as unknown as Prisma.InputJsonValue,
+      steps: agent.steps as unknown as Prisma.InputJsonValue,
+      inputTokens: agent.inputTokens,
+      outputTokens: agent.outputTokens,
+      costUsd: 0, // Gemini Developer API via Firebase AI Logic; tokens are recorded instead of an estimated price
+      latencyMs: Math.round(agent.latencyMs + (triage?.totalMs ?? 0)),
+    },
+  });
+  revalidatePath(path(disputeId));
+  revalidatePath("/");
+  return { ok: true, message: `Case file saved: ${agent.verdict.decision.toUpperCase()} (${Math.round(agent.verdict.confidence * 100)}%)` };
+}
+
 export async function refresh(disputeId: string, _prev: ActionState): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
   try {
     await upsertDisputeFromPayPal(disputeId);
     revalidatePath(path(disputeId));
@@ -77,6 +142,8 @@ export async function refresh(disputeId: string, _prev: ActionState): Promise<Ac
 }
 
 export async function uploadEvidence(disputeId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
   // Duck-typed on purpose: in the server runtime an uploaded file is not always `instanceof` the
   // global File class (it can come from a different realm), so check what it can do instead.
   const files = form
@@ -98,6 +165,7 @@ export async function uploadEvidence(disputeId: string, _prev: ActionState, form
 }
 
 export async function deleteEvidence(disputeId: string, evidenceId: string) {
+  if (!paypalConsoleEnabled()) throw new Error(CONSOLE_DISABLED_MESSAGE);
   await db.evidence.delete({ where: { id: evidenceId } });
   revalidatePath(path(disputeId));
 }
@@ -114,6 +182,8 @@ export async function sendMessage(disputeId: string, _prev: ActionState, form: F
 }
 
 export async function provideEvidence(disputeId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
   const notes = String(form.get("notes") ?? "").trim().slice(0, 2000);
   const carrier = String(form.get("carrier") ?? "").trim().toUpperCase().replace(/[^0-9A-Z_]/g, "_");
   const tracking = String(form.get("tracking") ?? "").trim();
@@ -141,6 +211,8 @@ export async function provideEvidence(disputeId: string, _prev: ActionState, for
 }
 
 export async function acceptClaim(disputeId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const off = disabled();
+  if (off) return off;
   // Moving money needs a typed confirmation, checked on the server (not just in the browser).
   if (String(form.get("confirm") ?? "").trim().toUpperCase() !== "REFUND") {
     return { ok: false, message: 'Type REFUND to confirm. This refunds the buyer.' };

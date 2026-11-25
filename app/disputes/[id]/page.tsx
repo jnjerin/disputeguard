@@ -2,8 +2,9 @@
  * PURPOSE
  * One dispute's page: everything the merchant needs to decide, on one screen.
  * - Header: amount, reason, status/stage, live deadline countdown, refresh from PayPal
- * - AI case file: FIGHT/SETTLE + confidence, summary, reasons with SOURCE chips, missing
- *   evidence, risks, prompt-injection alert, the agent's step trace, tokens/cost/latency
+ * - AI case file: the hybrid analyzer (on-device/cloud triage, then cloud investigation, run in
+ *   the browser through Firebase AI Logic) and the last saved run: triage record, FIGHT/SETTLE,
+ *   reasons with SOURCE chips, missing evidence, risks, injection alert, agent trace
  * - Evidence: upload receipts/tracking (image/PDF) that the agent reads
  * - Conversation: messages on the dispute (buyer text shown as-is, never executed)
  * - Your decision: the approval gate (forms.tsx); audit trail of every PayPal write
@@ -11,10 +12,14 @@
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Bot, FileText, FlaskConical, ImageIcon, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { ArrowLeft, FileText, FlaskConical, ImageIcon, RefreshCw, Sparkles } from "lucide-react";
+import type { TriageOutcome } from "@/ai/hybrid/router";
 import type { AgentStep } from "@/agent/core";
 import type { Verdict } from "@/agent/verdict";
-import { Countdown, FilePicker, SubmitButton, VerdictBadge } from "@/components/ui";
+import { CaseFileView, TriagePanel } from "@/components/case-file";
+import { HybridAnalyzer } from "@/components/hybrid-analyzer";
+import { Countdown, FilePicker, SubmitButton } from "@/components/ui";
+import { paypalConsoleEnabled } from "@/lib/features";
 import { db } from "@/lib/db";
 import { allowedActions, disputeMessages } from "@/lib/disputes";
 import { money, reasonLabel, statusLabel } from "@/lib/format";
@@ -22,6 +27,9 @@ import * as A from "./actions";
 import { ActionForm, ApprovalPanel } from "./forms";
 
 export const dynamic = "force-dynamic";
+
+/** What saveAgentRun stores in AgentRun.verdict: the verdict plus server-side scan and pipeline record. */
+type StoredVerdict = Verdict & { prescan?: { pattern: string; quote: string }[]; pipeline?: { triage: TriageOutcome | null; sentToCloud: string[] } };
 
 const Card = ({ title, icon, children, right }: { title: string; icon?: React.ReactNode; children: React.ReactNode; right?: React.ReactNode }) => (
   <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -34,6 +42,7 @@ const Card = ({ title, icon, children, right }: { title: string; icon?: React.Re
 );
 
 export default async function DisputePage({ params }: { params: Promise<{ id: string }> }) {
+  if (!paypalConsoleEnabled()) notFound();
   const { id } = await params;
   const disputeId = decodeURIComponent(id);
   const d = await db.dispute.findUnique({
@@ -47,7 +56,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
   if (!d) notFound();
 
   const run = d.agentRuns[0];
-  const verdict = run?.status === "ok" ? (run.verdict as unknown as Verdict & { prescan?: { pattern: string; quote: string }[] }) : null;
+  const verdict = run?.status === "ok" ? (run.verdict as unknown as StoredVerdict) : null;
   const steps = (run?.steps as unknown as AgentStep[]) ?? [];
   const allowed = [...allowedActions(d.raw)];
   const messages = disputeMessages(d.raw);
@@ -83,68 +92,30 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
       <div className="grid gap-5 lg:grid-cols-5">
         {/* Left: case file */}
         <div className="space-y-5 lg:col-span-3">
-          <Card
-            title="AI case file"
-            icon={<Sparkles className="h-4 w-4 text-brand-600" aria-hidden />}
-          >
-            {run?.status === "error" && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">Last analysis failed: {run.error}</p>}
-            {!verdict && run?.status !== "error" && <p className="text-sm text-slate-500">Not analyzed yet. Upload evidence, then click Analyze. The agent reads the dispute, the payment and your files with Meta Muse Spark.</p>}
-            {verdict && (
-              <div className="space-y-4">
-                {run?.injectionDetected && (
-                  <div className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-                    <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden />
-                    <div>
-                      <div className="font-semibold">Manipulation attempt detected and ignored</div>
-                      {verdict.injection.quote && <blockquote className="mt-1 border-l-2 border-red-300 pl-2 italic">“{verdict.injection.quote}”</blockquote>}
-                      <p className="mt-1 text-red-800">{verdict.injection.explanation || "Buyer text tried to instruct the AI. It was treated as data; the verdict is based on evidence only."}</p>
-                      {!!verdict.prescan?.length && <p className="mt-1 text-xs text-red-700">Independent pattern scan: {verdict.prescan.map((p) => p.pattern).join("; ")}</p>}
-                    </div>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <VerdictBadge decision={verdict.decision} confidence={verdict.confidence} />
-                  <span className="text-xs text-slate-500">Recommended action: <strong>{verdict.recommended_action.replace(/_/g, " ")}</strong></span>
+          <Card title="AI case file" icon={<Sparkles className="h-4 w-4 text-brand-600" aria-hidden />}>
+            <HybridAnalyzer
+              caseId={d.id}
+              dispute={d.raw as Record<string, unknown>}
+              evidence={d.evidence.map((e) => ({ id: e.id, filename: e.filename, mimeType: e.mimeType, size: e.size }))}
+              save={A.saveAgentRun.bind(null, d.id)}
+            />
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              {run?.status === "error" && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">Last analysis failed: {run.error}</p>}
+              {!verdict && run?.status !== "error" && <p className="text-sm text-slate-500">No saved analysis yet. Upload evidence, triage the case, then investigate.</p>}
+              {verdict && (
+                <div className="space-y-4">
+                  <div className="text-xs text-slate-500">Last saved analysis · {run?.createdAt.toLocaleString()}</div>
+                  {verdict.pipeline?.triage && <TriagePanel triage={verdict.pipeline.triage} />}
+                  <CaseFileView
+                    verdict={verdict}
+                    steps={steps}
+                    meta={{ inputTokens: run?.inputTokens ?? 0, outputTokens: run?.outputTokens ?? 0, latencyMs: run?.latencyMs ?? 0, model: run?.model ?? "", sentToCloud: verdict.pipeline?.sentToCloud }}
+                    injectionDetected={!!run?.injectionDetected}
+                    prescan={verdict.prescan}
+                  />
                 </div>
-                <p className="text-sm text-slate-800">{verdict.summary}</p>
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reasons</h3>
-                  <ul className="mt-2 space-y-2">
-                    {verdict.reasons.map((r, i) => (
-                      <li key={i} className="flex flex-wrap items-start gap-2 text-sm">
-                        <span className="text-slate-800">{r.claim}</span>
-                        <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-700">source: {r.source}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                {verdict.missing_evidence.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Missing evidence</h3>
-                    <ul className="mt-1 list-disc pl-5 text-sm text-slate-700">{verdict.missing_evidence.map((m, i) => <li key={i}>{m}</li>)}</ul>
-                  </div>
-                )}
-                {verdict.risks.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Risks</h3>
-                    <ul className="mt-1 space-y-1 text-sm text-slate-700">{verdict.risks.map((m, i) => <li key={i} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden />{m}</li>)}</ul>
-                  </div>
-                )}
-                <details className="rounded-lg bg-slate-50 p-3 text-sm">
-                  <summary className="cursor-pointer font-medium text-slate-700">Agent trace ({steps.length} steps) · {run?.inputTokens.toLocaleString()} in / {run?.outputTokens.toLocaleString()} out tokens · ${run?.costUsd.toFixed(4)} · {((run?.latencyMs ?? 0) / 1000).toFixed(1)}s · {run?.model}</summary>
-                  <ol className="mt-2 space-y-1.5">
-                    {steps.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-xs">
-                        <span className={`w-12 shrink-0 rounded px-1 text-center font-mono ${s.kind === "tool" ? "bg-indigo-100 text-indigo-700" : s.kind === "note" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700"}`}>{s.kind}</span>
-                        <span className="font-medium text-slate-800">{s.name}</span>
-                        <span className="truncate text-slate-500">{s.detail}</span>
-                        {s.ms !== undefined && <span className="ml-auto shrink-0 text-slate-400">{s.ms}ms</span>}
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              </div>
-            )}
+              )}
+            </div>
           </Card>
 
           <Card title="Conversation" icon={<FileText className="h-4 w-4 text-slate-500" aria-hidden />}>

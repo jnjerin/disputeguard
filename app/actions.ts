@@ -8,10 +8,12 @@
  */
 import { revalidatePath } from "next/cache";
 import { syncAllDisputes } from "@/lib/disputes";
+import { CONSOLE_DISABLED_MESSAGE, paypalConsoleEnabled } from "@/lib/features";
 
 export type ActionState = { ok: boolean; message: string } | null;
 
 export async function syncFromPayPal(_prev: ActionState): Promise<ActionState> {
+  if (!paypalConsoleEnabled()) return { ok: false, message: CONSOLE_DISABLED_MESSAGE };
   try {
     const n = await syncAllDisputes();
     revalidatePath("/");
