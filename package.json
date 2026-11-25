@@ -12,6 +12,7 @@
     "build": "prisma generate && next build",
     "start": "next start -p ${PORT:-3000}",
     "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "check-secrets": "node scripts/check-secrets.mjs history",
@@ -48,6 +49,7 @@
     "prisma": "^6.19.3",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1"
   }
 }
