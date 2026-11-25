@@ -20,7 +20,6 @@
  */
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { analyzeDispute } from "@/agent/run";
 import { db } from "@/lib/db";
 import { allowedActions, upsertDisputeFromPayPal } from "@/lib/disputes";
 import { paypal, PayPalError } from "@/lib/paypal";
@@ -66,18 +65,6 @@ async function guardedWrite(
 }
 
 // ---------- read / local ----------
-
-export async function analyze(disputeId: string, _prev: ActionState): Promise<ActionState> {
-  try {
-    const run = await analyzeDispute(disputeId, { trigger: "button" });
-    revalidatePath(path(disputeId));
-    revalidatePath("/");
-    return { ok: true, message: `Case file ready: ${run.decision?.toUpperCase()} (${Math.round((run.confidence ?? 0) * 100)}%)` };
-  } catch (e) {
-    revalidatePath(path(disputeId));
-    return { ok: false, message: (e as Error).message.slice(0, 300) };
-  }
-}
 
 export async function refresh(disputeId: string, _prev: ActionState): Promise<ActionState> {
   try {

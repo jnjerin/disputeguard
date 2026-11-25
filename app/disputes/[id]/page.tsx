@@ -86,11 +86,6 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
           <Card
             title="AI case file"
             icon={<Sparkles className="h-4 w-4 text-brand-600" aria-hidden />}
-            right={
-              <ActionForm action={A.analyze.bind(null, d.id)}>
-                <SubmitButton className="bg-slate-900 text-white hover:bg-slate-700"><Bot className="h-4 w-4" aria-hidden /> {run ? "Re-analyze" : "Analyze"}</SubmitButton>
-              </ActionForm>
-            }
           >
             {run?.status === "error" && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">Last analysis failed: {run.error}</p>}
             {!verdict && run?.status !== "error" && <p className="text-sm text-slate-500">Not analyzed yet. Upload evidence, then click Analyze. The agent reads the dispute, the payment and your files with Meta Muse Spark.</p>}

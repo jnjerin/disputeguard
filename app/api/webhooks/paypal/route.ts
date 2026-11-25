@@ -13,12 +13,10 @@
  *    read-only toward PayPal; nothing is sent without a human click.
  * Reply 200 quickly in all handled cases so PayPal does not retry.
  */
-import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { upsertDisputeFromPayPal } from "@/lib/disputes";
 import { verifyWebhookSignature } from "@/lib/webhook";
-import { analyzeDispute } from "@/agent/run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,18 +67,9 @@ export async function POST(req: Request) {
   // 4. Refresh the dispute from PayPal.
   if (event.event_type.startsWith("CUSTOMER.DISPUTE.") && disputeId) {
     await upsertDisputeFromPayPal(disputeId);
+    // 5. No server-side auto-analysis: inference runs in the merchant's browser (Firebase AI
+    //    Logic, on-device + cloud) when they open the case.
     console.log(`[webhook] ${event.event_type} ${disputeId} verified and stored`);
-
-    // 5. New dispute: investigate in the background so the case file is ready when the merchant looks.
-    if (event.event_type === "CUSTOMER.DISPUTE.CREATED") {
-      after(async () => {
-        try {
-          await analyzeDispute(disputeId, { trigger: "webhook" });
-        } catch (err) {
-          console.error(`[webhook] auto-analysis failed for ${disputeId}:`, (err as Error).message);
-        }
-      });
-    }
   }
 
   return Response.json({ ok: true, verified: true });
