@@ -19,7 +19,8 @@ import { firebaseTriagePort, localAvailability, prepareLocalModel } from "@/ai/h
 import { trimForStorage } from "@/ai/hybrid/outcome-schema";
 import { triageInputFromDispute } from "@/ai/hybrid/prompts";
 import { runTriage, type TriageOutcome } from "@/ai/hybrid/router";
-import { ROUTING_MODES, type LocalAvailability, type RoutingMode } from "@/ai/hybrid/types";
+import { ROUTING_MODES, type LocalAvailability, type RoutingMode, type TriagePort } from "@/ai/hybrid/types";
+import { describeAiError } from "@/ai/firebase/errors";
 import { remoteAgentContext } from "@/agent/browser-context";
 import { runAgent, type AgentResult, type AgentStep, type EvidenceMeta } from "@/agent/core";
 import { firebaseAgentPort } from "@/agent/firebase-agent-port";
@@ -36,10 +37,17 @@ const MODE_HELP: Record<RoutingMode, string> = {
 };
 const MODE_LABEL: Record<RoutingMode, string> = { AUTO: "Auto", FORCE_LOCAL: "Force local", FORCE_CLOUD: "Force cloud" };
 
-const errText = (e: unknown) => {
-  const err = e as { code?: string; message?: string };
-  return `${err.code ? `[${err.code}] ` : ""}${err.message ?? String(e)}`.slice(0, 500);
-};
+const errText = (e: unknown) => describeAiError(e).slice(0, 500);
+
+/**
+ * What the user sees while a model call runs. Measured on a "Low" performance-class laptop
+ * (Nov 27): Nano extraction 16–23 s, first call ~55 s while the model loads; cloud ~1.5 s.
+ */
+const STAGE_TEXT = {
+  local: "Gemini Nano is reading the case on this device; the buyer text does not leave the browser. This takes 15–30 s on typical laptops, up to a minute on the first run while the model loads.",
+  cloud: "Cloud Gemini is writing the case brief from the masked text…",
+  investigate: "Cloud Gemini is investigating the evidence…",
+} as const;
 
 export function HybridAnalyzer(props: {
   caseId: string;
@@ -57,6 +65,24 @@ export function HybridAnalyzer(props: {
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [agent, setAgent] = useState<AgentResult | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // The model call in progress and when it started, for the live "… 12 s" status line.
+  const [stage, setStage] = useState<{ key: keyof typeof STAGE_TEXT; since: number } | null>(null);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    if (!stage) return;
+    const t = setInterval(() => setNow(performance.now()), 500);
+    return () => clearInterval(t);
+  }, [stage]);
+
+  /** The Firebase port, wrapped only to report which call is running (no behaviour change). */
+  const trackedPort: TriagePort = {
+    localAvailability: firebaseTriagePort.localAvailability,
+    generate: (target, prompt, schema) => {
+      setStage({ key: target, since: performance.now() });
+      return firebaseTriagePort.generate(target, prompt, schema);
+    },
+  };
 
   useEffect(() => {
     const saved = localStorage.getItem(MODE_KEY) as RoutingMode | null;
@@ -89,12 +115,13 @@ export function HybridAnalyzer(props: {
     setSteps([]);
     try {
       const { input } = triageInputFromDispute(props.dispute);
-      setTriage(await runTriage(input, mode, firebaseTriagePort));
+      setTriage(await runTriage(input, mode, trackedPort));
       setAvailability(await localAvailability().catch(() => "unsupported" as const));
     } catch (e) {
       setMessage({ ok: false, text: `Triage failed: ${errText(e)}` });
     } finally {
       setBusy(null);
+      setStage(null);
     }
   }
 
@@ -102,6 +129,7 @@ export function HybridAnalyzer(props: {
     setBusy("investigate");
     setMessage(null);
     setSteps([]);
+    setStage({ key: "investigate", since: performance.now() });
     try {
       const ctx = remoteAgentContext({ id: props.caseId, dispute: props.dispute, evidence: props.evidence }, triage?.brief ?? null);
       const result = await runAgent(ctx, firebaseAgentPort, (s) => setSteps((prev) => [...prev, s]));
@@ -120,9 +148,10 @@ export function HybridAnalyzer(props: {
         setAgent(result);
       }
     } catch (e) {
-      setMessage({ ok: false, text: `Investigation failed: ${errText(e)}. The case is unchanged; you can retry or decide manually.` });
+      setMessage({ ok: false, text: `Investigation failed: ${errText(e)} The case is unchanged; you can retry or decide manually.` });
     } finally {
       setBusy(null);
+      setStage(null);
     }
   }
 
@@ -170,6 +199,15 @@ export function HybridAnalyzer(props: {
         Step 2 runs in the cloud (Gemini via Firebase AI Logic) and sends: the {triage?.brief ? "validated case brief, the " : ""}PayPal dispute and payment records with emails, phone numbers, card numbers and PayPal ids masked, and only the evidence files the agent chooses to open.
         {!triage && " Run step 1 first so the investigation starts from a brief."}
       </p>
+
+      {stage && (
+        <p role="status" aria-live="polite" className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          {stage.key === "local" ? <Cpu className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Cloud className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+          <span>
+            {STAGE_TEXT[stage.key]} <span className="font-mono text-xs text-slate-500">{Math.max(0, Math.round((now - stage.since) / 1000))} s</span>
+          </span>
+        </p>
+      )}
 
       {message && <p role="status" className={`rounded-lg p-3 text-sm ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{message.text}</p>}
 

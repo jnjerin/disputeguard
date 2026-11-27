@@ -90,7 +90,7 @@ export async function runTriage(
     try {
       const r = await port.generate(target, prompt, BRIEF_JSON_SCHEMA);
       const evaluation = evaluateBrief(r.text, input, target, policy);
-      const a: Attempt = { target, source: r.source, ms: r.ms, model: r.model, ok: true, decision: evaluation.decision, issues: evaluation.issues, error: null, raw: r.text };
+      const a: Attempt = { target, source: r.source, ms: r.ms, model: r.model, ok: true, decision: evaluation.decision, issues: evaluation.issues, error: null, normalized: evaluation.notes, raw: r.text };
       // A local call must have run on the device. If the SDK says otherwise, do not accept it.
       if (target === "local" && r.source !== "on_device") {
         a.decision = "ESCALATE_TO_CLOUD";
@@ -99,7 +99,7 @@ export async function runTriage(
       attempts.push(a);
       return { a, evaluation };
     } catch (e) {
-      const a: Attempt = { target, source: "unknown", ms: 0, model: "", ok: false, decision: target === "local" ? "ESCALATE_TO_CLOUD" : "FAIL_SAFE", issues: [{ code: target === "local" ? "local_error" : "cloud_error", message: errMsg(e) }], error: errMsg(e), raw: "" };
+      const a: Attempt = { target, source: "unknown", ms: 0, model: "", ok: false, decision: target === "local" ? "ESCALATE_TO_CLOUD" : "FAIL_SAFE", issues: [{ code: target === "local" ? "local_error" : "cloud_error", message: errMsg(e) }], error: errMsg(e), normalized: [], raw: "" };
       attempts.push(a);
       return { a, evaluation: null };
     }

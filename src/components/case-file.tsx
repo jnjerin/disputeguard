@@ -48,6 +48,9 @@ function AttemptRow({ a }: { a: Attempt }) {
           {a.issues.map((i, k) => <li key={k}><span className="font-mono text-slate-500">{i.code}</span> {i.message}</li>)}
         </ul>
       )}
+      {(a.normalized ?? []).length > 0 && (
+        <p className="mt-1 text-xs text-slate-500">Format cleaned before checks: {(a.normalized ?? []).join("; ")}</p>
+      )}
       {a.ok && a.raw && (
         <details className="mt-1 text-xs"><summary className="cursor-pointer text-slate-400">raw output</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{a.raw}</pre></details>
       )}

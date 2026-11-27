@@ -59,8 +59,33 @@ describe("evaluateBrief", () => {
     expect(ok.decision).toBe("ACCEPT_LOCAL");
     const invented = evaluateBrief(brief({ amounts: [{ value: "1200", currency: "USD", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
     expect(codes(invented)).toEqual(["unsupported_amount"]);
-    const malformed = evaluateBrief(brief({ amounts: [{ value: "$899", currency: "usd", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
+    const malformed = evaluateBrief(brief({ amounts: [{ value: "about nine hundred", currency: "USD", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
     expect(codes(malformed)).toEqual(["invalid_amount"]);
+    const noCurrency = evaluateBrief(brief({ amounts: [{ value: "$899", currency: "", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
+    expect(codes(noCurrency)).toEqual(["invalid_amount"]);
+  });
+
+  it("cleans up a currency symbol (seen live from Gemini Nano) and records the change", () => {
+    const r = evaluateBrief(brief({ amounts: [{ value: "$899.00", currency: "usd", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
+    expect(r.decision).toBe("ACCEPT_LOCAL");
+    expect(r.brief?.amounts[0]).toMatchObject({ value: "899.00", currency: "USD" });
+    expect(r.notes).toEqual(['amount "$899.00" → "899.00"', 'currency "usd" → "USD"']);
+  });
+
+  it("normalization never lets an invented amount through", () => {
+    const r = evaluateBrief(brief({ amounts: [{ value: "$1,200.00", currency: "USD", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
+    expect(codes(r)).toEqual(["unsupported_amount"]);
+  });
+
+  it("flags a requested resolution the buyer never asked for", () => {
+    const noAsk = { ...LAPTOP_INPUT, buyerMessages: [{ postedAt: "", text: "The thing I bought doesn't work and nobody answers." }] };
+    const claims = [{ claim: "Item does not work", supportingText: "The thing I bought doesn't work" }];
+    const invented = evaluateBrief(brief({ buyerClaims: claims, dates: [], requestedResolution: "refund" }), noAsk, "local");
+    expect(codes(invented)).toEqual(["unsupported_resolution"]);
+    expect(invented.decision).toBe("ESCALATE_TO_CLOUD");
+    expect(evaluateBrief(brief({ buyerClaims: claims, dates: [], requestedResolution: "unknown" }), noAsk, "local").decision).toBe("ACCEPT_LOCAL");
+    // From the cloud it is a review flag, not a reason to discard the brief.
+    expect(evaluateBrief(brief({ buyerClaims: claims, dates: [], requestedResolution: "refund" }), noAsk, "cloud").decision).toBe("ACCEPT_CLOUD");
   });
 
   it("rejects tracking numbers that are not in the text", () => {

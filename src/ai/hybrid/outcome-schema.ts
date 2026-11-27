@@ -26,6 +26,8 @@ const Attempt = z.object({
   decision: z.enum(DECISIONS).nullable(),
   issues: z.array(Issue).max(40),
   error: z.string().max(600).nullable(),
+  // Default keeps records saved before normalization existed (Nov 27) valid.
+  normalized: z.array(z.string().max(200)).max(30).default([]),
   raw: z.string().max(RAW_LIMIT),
 });
 

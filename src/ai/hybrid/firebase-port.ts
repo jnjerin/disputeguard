@@ -13,6 +13,7 @@
  */
 import { getGenerativeModel, InferenceMode, InferenceSource as SdkSource } from "firebase/ai";
 import { CLOUD_MODEL, getFirebaseAI } from "@/ai/firebase/client";
+import { describeAiError } from "@/ai/firebase/errors";
 import type { InferenceSource, LocalAvailability, ModelCallResult, Target, TriagePort } from "./types";
 
 export const LOCAL_MODEL_LABEL = "gemini-nano (Chrome built-in)";
@@ -65,7 +66,10 @@ export const firebaseTriagePort: TriagePort = {
       },
     });
     const started = performance.now();
-    const result = await withTimeout(model.generateContent(prompt), TIMEOUT_MS[target], target === "local" ? "On-device inference" : "Cloud inference");
+    // Errors are rethrown as one actionable sentence (+ original code/status); the router records it.
+    const result = await withTimeout(model.generateContent(prompt), TIMEOUT_MS[target], target === "local" ? "On-device inference" : "Cloud inference").catch((e: unknown) => {
+      throw new Error(describeAiError(e));
+    });
     const ms = Math.round(performance.now() - started);
     const source = toSource(result.response.inferenceSource);
     return { text: result.response.text(), source, ms, model: source === "on_device" ? LOCAL_MODEL_LABEL : CLOUD_MODEL };

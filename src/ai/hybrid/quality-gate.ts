@@ -8,7 +8,8 @@
  *   on-device model can do (too long for its token limit, suspected prompt injection), so we go
  *   straight to the cloud and record why.
  * - evaluateBrief(raw, input, target): checks a model's OUTPUT:
- *     JSON parses → zod schema → required fields → valid dates and amounts → every claim, date,
+ *     JSON parses → zod schema → format clean-up (normalize.ts, recorded as notes) →
+ *     required fields → valid dates and amounts → every claim, date,
  *     amount and tracking number traceable to the buyer text or the PayPal record → no unresolved
  *     contradictions → category consistent with PayPal's reason code.
  *
@@ -23,6 +24,7 @@
  */
 import { scanForInjection } from "@/agent/injection";
 import { BriefOutput, categoryForReason } from "./brief";
+import { normalizeBrief } from "./normalize";
 import { buildBriefPrompt, estimateTokens, sourceText, type TriageInput } from "./prompts";
 import type { GateDecision, GateIssue, Target } from "./types";
 
@@ -47,7 +49,8 @@ export type GatePolicy = {
 };
 
 export const DEFAULT_POLICY: GatePolicy = {
-  version: "gate-policy/v1",
+  // v2 (Nov 27): format normalization before checks; requested resolution must be supported.
+  version: "gate-policy/v2",
   maxLocalInputTokens: 7000,
   maxLocalMessages: null,
   escalateOnInjection: true,
@@ -122,10 +125,22 @@ export function preflight(input: TriageInput, policy: GatePolicy = DEFAULT_POLIC
 
 // ---------- output checks ----------
 
-export type BriefEvaluation = { decision: GateDecision; issues: GateIssue[]; brief: BriefOutput | null };
+/** `notes` lists formatting the gate cleaned up before checking (empty when none). */
+export type BriefEvaluation = { decision: GateDecision; issues: GateIssue[]; brief: BriefOutput | null; notes: string[] };
+
+/**
+ * Words a buyer would use for each specific resolution. "other" and "unknown" need no support.
+ * Deliberately broad: this check only catches a resolution with no basis at all in the text.
+ */
+const RESOLUTION_WORDS: Partial<Record<BriefOutput["requestedResolution"], RegExp>> = {
+  refund: /refund|money back|reimburs|chargeback|charge back|return (?:my|the) money|pay me back/i,
+  partial_refund: /refund|partial|part of|discount|compensat|money back/i,
+  replacement: /replace|exchange|new one|another one|send (?:me )?(?:a|another) /i,
+  cancel: /cancel|stop (?:the |my )?(?:subscription|payment|order)/i,
+};
 
 export function evaluateBrief(raw: string, input: TriageInput, target: Target, policy: GatePolicy = DEFAULT_POLICY): BriefEvaluation {
-  const fail = (issue: GateIssue): BriefEvaluation => ({ decision: target === "local" ? "ESCALATE_TO_CLOUD" : "FAIL_SAFE", issues: [issue], brief: null });
+  const fail = (issue: GateIssue): BriefEvaluation => ({ decision: target === "local" ? "ESCALATE_TO_CLOUD" : "FAIL_SAFE", issues: [issue], brief: null, notes: [] });
 
   let json: unknown;
   try {
@@ -138,7 +153,8 @@ export function evaluateBrief(raw: string, input: TriageInput, target: Target, p
     const detail = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     return fail({ code: "schema_invalid", message: `Output does not match the case-brief schema: ${detail}.` });
   }
-  const brief = parsed.data;
+  // Clean harmless formatting slips ("$899.00" → "899.00") before checking facts; see normalize.ts.
+  const { brief, notes } = normalizeBrief(parsed.data);
   const issues: GateIssue[] = [];
   const source = sourceText(input);
   const sourceCompact = compact(source);
@@ -186,6 +202,12 @@ export function evaluateBrief(raw: string, input: TriageInput, target: Target, p
     }
   }
 
+  // A specific resolution must be backed by the buyer's words (Nano was seen inventing "refund").
+  const asked = RESOLUTION_WORDS[brief.requestedResolution];
+  if (asked && !asked.test(source)) {
+    issues.push({ code: "unsupported_resolution", message: `Requested resolution "${brief.requestedResolution}" is not stated in the buyer text.` });
+  }
+
   if (policy.escalateOnContradictions && brief.contradictions.length) {
     issues.push({ code: "contradictions", message: `Unresolved contradictions: ${brief.contradictions.slice(0, 2).join("; ")}.` });
   }
@@ -199,5 +221,5 @@ export function evaluateBrief(raw: string, input: TriageInput, target: Target, p
   if (target === "local") decision = issues.length ? "ESCALATE_TO_CLOUD" : "ACCEPT_LOCAL";
   else decision = issues.some(isInvalidIssue) ? "FAIL_SAFE" : "ACCEPT_CLOUD";
 
-  return { decision, issues, brief: decision === "FAIL_SAFE" ? null : brief };
+  return { decision, issues, brief: decision === "FAIL_SAFE" ? null : brief, notes };
 }

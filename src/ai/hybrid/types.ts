@@ -58,6 +58,7 @@ export type GateIssue = {
     | "unsupported_tracking"
     | "unsupported_amount"
     | "unsupported_date"
+    | "unsupported_resolution"
     | "contradictions"
     | "category_mismatch"
     | "cloud_error";
@@ -74,6 +75,8 @@ export type Attempt = {
   decision: GateDecision | null;
   issues: GateIssue[];
   error: string | null;
+  /** Formatting the gate cleaned up before checking (e.g. `amount "$899.00" → "899.00"`). */
+  normalized: string[];
   /** The raw model text, so a reviewer can see what was rejected. */
   raw: string;
 };
