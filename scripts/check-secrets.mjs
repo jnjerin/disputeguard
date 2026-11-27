@@ -28,7 +28,7 @@ const LIVE_HOSTS = [["api-m", "paypal", "com"].join("."), ["api", "paypal", "com
 const LIVE_RE = new RegExp(`(^|[^.\\w-])(${LIVE_HOSTS.map((h) => h.replace(/\./g, "\\.")).join("|")})`, "i");
 
 /** Non-secret settings that may legitimately appear in the repo. */
-const PUBLIC_KEYS = new Set(["META_BASE_URL", "META_MODEL", "PAYPAL_BASE_URL", "NODE_ENV", "APP_URL"]);
+const PUBLIC_KEYS = new Set(["META_BASE_URL", "META_MODEL", "PAYPAL_BASE_URL", "NODE_ENV", "APP_URL", "NEXT_PUBLIC_GEMINI_CLOUD_MODEL"]);
 
 /** Reads `.env` and returns [{key, value}] for every value that looks like a secret. */
 function secretValues() {

@@ -1,13 +1,14 @@
 # PURPOSE: Render Blueprint. One Node web service running the Next.js app.
 # The Postgres database is created separately in the Render dashboard; its URL goes into the
-# DATABASE_URL env var. Secrets are set in the dashboard (sync: false), never in this file.
+# DATABASE_URL env var. It is only needed with ENABLE_PAYPAL_CONSOLE=true; the /demo runs without it. Secrets are set in the dashboard (sync: false), never in this file.
 services:
   - type: web
     name: disputeguard
     runtime: node
     plan: free
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npx prisma migrate deploy && npm start
+    # Migrations run only when the PayPal console is on, so the demo starts without a database.
+    startCommand: node scripts/migrate-if-console.mjs && npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
