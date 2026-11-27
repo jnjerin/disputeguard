@@ -1,8 +1,8 @@
 {
   "name": "disputeguard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "AI agent for PayPal disputes: reads evidence with Meta Muse Spark, recommends fight or settle, acts after human approval.",
+  "description": "AI dispute analyst for PayPal merchants: on-device triage with Gemini Nano, quality-aware escalation to cloud Gemini via Firebase AI Logic, human approval before any PayPal action.",
   "type": "module",
   "engines": {
     "node": ">=20.12"
