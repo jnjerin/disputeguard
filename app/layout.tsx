@@ -28,6 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <nav className="flex items-center gap-4 text-sm text-slate-600">
               <Link href="/demo" className="hover:text-slate-900">Demo</Link>
+              <Link href="/evals" className="hover:text-slate-900">Evaluation</Link>
               {consoleOn && (
                 <>
                   <Link href="/" className="hover:text-slate-900">Inbox</Link>
