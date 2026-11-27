@@ -1,5 +1,6 @@
 CLAUDE.md
 .env
+.env*.local
 node_modules/
 spikes/gate-check/logs/
 PROJECT-THOUGHTS.md
