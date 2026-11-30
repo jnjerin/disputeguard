@@ -72,13 +72,14 @@ export const firebaseAgentPort: AgentModelPort = {
     const history: Content[] = [];
     return {
       async send({ parts, toolResults }) {
-        if (toolResults?.length) {
-          history.push({
-            role: "function",
-            parts: toolResults.map((t) => ({ type: "functionResponse", functionResponse: { id: t.id, name: t.name, response: { result: t.output } } })),
-          });
-        }
-        if (parts?.length) history.push({ role: "user", parts: toParts(parts) });
+        // Tool results go back in a "user" turn: the Gemini API rejects role "function"
+        // ("Role 'function' is not supported. Please use a valid role: user, model").
+        // Any extra input parts join the same turn so user turns never repeat back to back.
+        const turnParts = [
+          ...(toolResults ?? []).map((t) => ({ type: "functionResponse" as const, functionResponse: { id: t.id, name: t.name, response: { result: t.output } } })),
+          ...(parts?.length ? toParts(parts) : []),
+        ];
+        if (turnParts.length) history.push({ role: "user", parts: turnParts });
         const { turn, content } = await timed(model, history);
         if (content) history.push(content);
         return turn;
