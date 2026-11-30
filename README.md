@@ -15,7 +15,7 @@ All AI runs through **Firebase AI Logic**: one SDK for on-device and cloud infer
 server can take ~50 s to wake up). The AI steps need App Check to accept the hosted domain; the most
 reliable way to try them is to [run it locally](#run-it-locally), which takes about 10 minutes.
 
-**Status (Dec 1, 2026):** verified live on localhost: cloud triage with the quality gate, Auto
+**Status (Nov 30, 2026):** verified live on localhost: cloud triage with the quality gate, Auto
 escalation after an on-device failure, prompt-injection preflight, and the full investigation
 (9 agent steps, about 8.5 s of model time, tools read the tracking PDF and receipt, verdict FIGHT
 0.95 with cited sources). Gemini Nano produced briefs on device in earlier tests (16–23 s); see
