@@ -13,13 +13,21 @@ All AI runs through **Firebase AI Logic**: one SDK for on-device and cloud infer
 > The public deployment serves a no-login demo with synthetic disputes and **live** AI.
 
 ## Contents
-1. [The problem](#the-problem) · 2. [Key features](#key-features) · 3. [Architecture](#architecture) ·
-4. [Hybrid inference](#hybrid-inference) · 5. [Quality-aware escalation](#quality-aware-escalation) ·
-6. [Firebase AI Logic integration](#firebase-ai-logic-integration) · 7. [App Check](#app-check) ·
-8. [Run it locally](#run-it-locally) · 9. [Environment variables](#environment-variables) ·
-10. [Demo walkthrough](#demo-walkthrough) · 11. [Evaluation](#evaluation) ·
-12. [Limitations](#limitations-and-known-issues) · 13. [Security and privacy](#security-and-privacy) ·
-14. [What's new in v0.2](#whats-new-in-v02-nov-2026) · 15. [Project layout](#project-layout)
+1. [The problem](#the-problem)
+2. [Key features](#key-features)
+3. [Architecture](#architecture)
+4. [Hybrid inference](#hybrid-inference)
+5. [Quality-aware escalation](#quality-aware-escalation)
+6. [Firebase AI Logic integration](#firebase-ai-logic-integration)
+7. [App Check](#app-check)
+8. [Run it locally](#run-it-locally)
+9. [Environment variables](#environment-variables)
+10. [Demo walkthrough](#demo-walkthrough)
+11. [Evaluation](#evaluation)
+12. [Limitations](#limitations-and-known-issues)
+13. [Security and privacy](#security-and-privacy)
+14. [What's new in v0.2](#whats-new-in-v02-nov-2026)
+15. [Project layout](#project-layout)
 
 ## The problem
 
@@ -53,7 +61,7 @@ and shows its reasoning.
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph Browser["Merchant's browser (Chrome)"]
     M[Mask PII] --> P{Preflight<br/>length · injection}
     P -- ok --> N["Gemini Nano<br/>ONLY_ON_DEVICE"]
@@ -227,7 +235,9 @@ here once the 16-case run is complete.
 
 - **Nano speed and quality depend on the device.** On a low-tier laptop extraction takes 15–30 s.
   Small-model briefs are often escalated; the gate is tuned to escalate rather than accept a bad
-  brief.
+  brief. On the development laptop, Chrome later stopped starting Nano sessions at all
+  (`LanguageModel.create()` never returned, even after a Chrome restart). The 120 s timeout turns
+  that into a recorded `local_error` and Auto escalates to the cloud, so the case still completes.
 - **On-device availability** needs Chrome desktop 139+ with enough disk space and memory; mobile
   Chrome and other browsers use the cloud.
 - **The gate checks traceability, not truth.** A brief can pass and still miss nuance; the
