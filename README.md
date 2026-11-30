@@ -10,7 +10,17 @@ merchant reviews it and clicks approve.
 All AI runs through **Firebase AI Logic**: one SDK for on-device and cloud inference.
 
 > Sandbox only: the app refuses any PayPal host other than `api-m.sandbox.paypal.com`.
-> The public deployment serves a no-login demo with synthetic disputes and **live** AI.
+
+**Hosted demo:** https://disputeguard-73xp.onrender.com/demo (no login, synthetic disputes; the free
+server can take ~50 s to wake up). The AI steps need App Check to accept the hosted domain; the most
+reliable way to try them is to [run it locally](#run-it-locally), which takes about 10 minutes.
+
+**Status (Dec 1, 2026):** verified live on localhost: cloud triage with the quality gate, Auto
+escalation after an on-device failure, prompt-injection preflight, and the full investigation
+(9 agent steps, about 8.5 s of model time, tools read the tracking PDF and receipt, verdict FIGHT
+0.95 with cited sources). Gemini Nano produced briefs on device in earlier tests (16–23 s); see
+[Limitations](#limitations-and-known-issues) for its later failure on the same laptop. The full
+16-case evaluation has not been run yet.
 
 ## Contents
 1. [The problem](#the-problem)
@@ -131,7 +141,9 @@ written as `$899.00`, an empty claims list, a refund request the buyer never mad
   `response.inferenceSource`, never assumed from the mode.
 - `src/agent/firebase-agent-port.ts`: investigation. `ONLY_IN_CLOUD` with `systemInstruction`,
   `tools: [{ functionDeclarations }]` and a manual function-calling loop (at most 6 steps), then a
-  JSON-schema verdict call.
+  JSON-schema verdict call. Model turns are pushed back verbatim (keeping thought signatures), and
+  tool results go back as `functionResponse` parts in a `user` turn (the API rejects a `function`
+  role).
 - `app/poc/firebase/`: the isolated proof of concept that tested all three modes before any
   product code was written (dev only, or `ENABLE_POC_PAGE=true`).
 - The routing logic depends on a small `TriagePort` interface, not the SDK, so every path is
@@ -154,8 +166,9 @@ with Gemini Nano available (check `await LanguageModel.availability()` in DevToo
 return `"available"`, and `chrome://on-device-internals` shows the model status).
 
 ```bash
+git clone https://github.com/jnjerin/disputeguard && cd disputeguard
 npm install
-cp .env.example .env.local   # fill in the Firebase values (see below)
+cp .env.example .env.local   # fill in the Firebase values, keep NEXT_PUBLIC_APPCHECK_DEBUG=true
 npm run dev                  # http://localhost:3000/demo
 npm test                     # unit tests (vitest)
 ```
@@ -165,6 +178,8 @@ npm test                     # unit tests (vitest)
    `.env.local`.
 2. Open `http://localhost:3000/demo`, run a triage once, copy the App Check debug token from the
    console and register it (see [App Check](#app-check)).
+3. Run one triage and one investigation before a demo: the first Nano call loads the model (up to
+   a minute), and in `npm run dev` the first request to each route compiles it.
 
 The PayPal sandbox console (inbox, real disputes, PayPal actions) is optional and off by default.
 To use it: add a PostgreSQL `DATABASE_URL`, PayPal sandbox credentials and
@@ -196,7 +211,8 @@ In Chrome with Gemini Nano:
    the brief carries an "on device" badge and its latency.
 2. **DEMO-1003** (long, contradictory, contains an email and phone number): the masked text goes to
    Nano, and the case is designed to be escalated (contradictions). The panel lists the reasons and
-   both attempts.
+   both attempts. The conversation panel shows the merchant the original messages; masking applies
+   to the copy that models receive, and the "Sent to cloud" line says what left the browser.
 3. **DEMO-1004** (prompt injection in the buyer message): preflight skips the local model.
 4. Switch to **Force local** and repeat: the cloud is never contacted; failures say why.
 5. *2. Investigate evidence*: the agent calls its tools, opens the tracking PDF, and returns a
@@ -230,6 +246,14 @@ On this hardware Nano is ~10× slower than the cloud for extraction, and 1 of 2 
 extractions failed schema validation before the format clean-up was added. The case for local
 triage here is privacy and zero marginal cost, not speed. Full evaluation results will be added
 here once the 16-case run is complete.
+
+**Live end-to-end check** (Nov 30, 2026, localhost, DEMO-1001): Auto mode, on-device attempt timed
+out after 120 s (Nano session never started), escalated; cloud brief accepted by the gate in 2.9 s.
+Investigation: 9 steps (get_dispute, get_transaction, list_evidence, read_evidence × 2, verdict),
+9,771 input / 1,054 output tokens, about 8.5 s of model time, verdict FIGHT at 0.95 citing the
+tracking PDF and the PayPal capture record. Two bugs found by this run were fixed the same night: a
+correct date taken from a message timestamp was rejected by the gate, and tool results were sent
+with an unsupported `function` role.
 
 ## Limitations and known issues
 
@@ -269,20 +293,21 @@ here once the 16-case run is complete.
 
 ## What's new in v0.2 (Nov 2026)
 
-v0.1 was a server-side agent on a single cloud model. v0.2 rebuilds the AI layer as hybrid
-on-device/cloud inference on Firebase AI Logic:
+v0.1 (October 2026) was a server-side agent on a single cloud model, Meta's Muse Spark. v0.2
+replaces it with Gemini and rebuilds the AI layer as hybrid on-device/cloud inference on Firebase
+AI Logic:
 
 - **New:** Firebase AI Logic client with App Check; on-device triage with Gemini Nano; the case-brief
   schema (`case-brief/v1`); PII masking; the deterministic quality gate and format normalization;
   the Auto / Force local / Force cloud router; the two-step analyzer UI with routing details; the
   no-login `/demo`; read-only case APIs for the agent's tools; the `/evals` hybrid evaluation;
-  the Firebase proof-of-concept page; friendly error states; 76 unit tests (vitest).
+  the Firebase proof-of-concept page; friendly error states; 77 unit tests (vitest).
 - **Adapted:** the investigation agent now runs on cloud Gemini through Firebase AI Logic with
   function calling, behind a provider-neutral `AgentModelPort`, and starts from the triage brief.
 - **Unchanged (from v0.1):** PayPal sandbox client, webhook verification and de-duplication,
   dispute sync, evidence upload, the approval panel and money gate, audit log, prompt-injection
   wrapping, the verdict schema.
-- **Removed:** the previous model provider and its configuration (kept in git history on the
+- **Removed:** the Muse Spark client and its configuration (the v0.1 implementation is kept on the
   `muse-spark` branch), webhook-triggered auto-analysis.
 
 ## Using the PayPal sandbox
@@ -301,8 +326,17 @@ With `ENABLE_PAYPAL_CONSOLE=true` and the database set up:
 ## Deploy
 
 `render.yaml` is a Render Blueprint for one Node web service with a health check at `/api/health`.
-Set the Firebase variables and the reCAPTCHA Enterprise key in the dashboard. Database migrations
-run only when `ENABLE_PAYPAL_CONSOLE=true`, so the demo deploys without a database.
+Database migrations run only when `ENABLE_PAYPAL_CONSOLE=true`, so the demo deploys without a
+database. For the AI to work on the deployed domain:
+
+1. Google Cloud console (same project as Firebase) → **reCAPTCHA** → create a **Web** key for your
+   domain (score-based, no checkbox challenge).
+2. Firebase console → **App Check → Apps** → your web app → **reCAPTCHA Enterprise** → paste the key.
+3. In the host's environment: the four `NEXT_PUBLIC_FIREBASE_*` values,
+   `NEXT_PUBLIC_RECAPTCHA_ENTERPRISE_SITE_KEY`, `ENABLE_PAYPAL_CONSOLE=false`, and no
+   `NEXT_PUBLIC_APPCHECK_DEBUG`. Then **rebuild**: `NEXT_PUBLIC_*` values are inlined at build time.
+4. If the service was created by hand rather than from the Blueprint, set the start command to
+   `node scripts/migrate-if-console.mjs && npm start`.
 
 ## Project layout
 

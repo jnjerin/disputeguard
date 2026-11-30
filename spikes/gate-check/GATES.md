@@ -1,5 +1,9 @@
 # Gate-check results
 
+> **Historical (v0.1).** This spike checked the APIs for the first version, which ran on Meta's
+> Muse Spark model. Since v0.2 all AI runs through Firebase AI Logic (Gemini Nano on device and
+> cloud Gemini); see the main [README](../../README.md). The PayPal and webhook findings still apply.
+
 **Status: IN PROGRESS** (last updated 2026-11-10). Rows marked BLOCKED are waiting on a manual
 step by the owner (sandbox buyer approval, filing a dispute, registering the webhook).
 
