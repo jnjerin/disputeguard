@@ -11,6 +11,8 @@ All AI runs through **Firebase AI Logic**: one SDK for on-device and cloud infer
 
 > Sandbox only: the app refuses any PayPal host other than `api-m.sandbox.paypal.com`.
 
+**Demo video (2:35):** https://www.youtube.com/watch?v=hy3hRLwy27I
+
 **Hosted demo:** https://disputeguard-73xp.onrender.com/demo (no login, synthetic disputes; the free
 server can take ~50 s to wake up). The AI steps need App Check to accept the hosted domain; the most
 reliable way to try them is to [run it locally](#run-it-locally), which takes about 10 minutes.
