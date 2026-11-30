@@ -54,6 +54,15 @@ describe("evaluateBrief", () => {
     expect(codes(r)).toEqual(["invalid_date", "invalid_date", "unsupported_date"]);
   });
 
+  it("accepts a date equal to a message's own timestamp", () => {
+    const r = evaluateBrief(
+      brief({ dates: [{ date: "2026-10-25", meaning: "contact", supportingText: "Message 1 (2026-10-25)" }] }),
+      LAPTOP_INPUT,
+      "cloud",
+    );
+    expect(codes(r)).not.toContain("unsupported_date");
+  });
+
   it("accepts the PayPal dispute amount and rejects invented or malformed amounts", () => {
     const ok = evaluateBrief(brief({ amounts: [{ value: "899.00", currency: "USD", meaning: "price", supportingText: "" }] }), LAPTOP_INPUT, "local");
     expect(ok.decision).toBe("ACCEPT_LOCAL");

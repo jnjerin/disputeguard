@@ -172,13 +172,15 @@ export function evaluateBrief(raw: string, input: TriageInput, target: Target, p
     issues.push({ code: "untraceable_claim", message: `${untraceable.length} claim(s) quote text that is not in the buyer's messages, e.g. "${untraceable[0]!.supportingText.slice(0, 60)}".` });
   }
 
-  // Dates: real calendar dates, not after the dispute was opened, and quoted from the text.
+  // Dates: real calendar dates, not after the dispute was opened, and either quoted from the text
+  // or equal to a message's own timestamp (the prompt shows "Message 1 (YYYY-MM-DD)", a real record).
+  const messageDates = new Set(input.buyerMessages.map((m) => m.postedAt.slice(0, 10)).filter(Boolean));
   for (const d of brief.dates) {
     if (!isValidIsoDate(d.date)) {
       issues.push({ code: "invalid_date", message: `"${d.date}" is not a valid YYYY-MM-DD date.` });
     } else if (new Date(`${d.date}T00:00:00Z`).getTime() > latest) {
       issues.push({ code: "invalid_date", message: `${d.date} (${d.meaning}) is after the dispute was opened.` });
-    } else if (wordCoverage(d.supportingText, source) < policy.minClaimWordCoverage) {
+    } else if (!messageDates.has(d.date) && wordCoverage(d.supportingText, source) < policy.minClaimWordCoverage) {
       issues.push({ code: "unsupported_date", message: `The ${d.meaning} date ${d.date} is not supported by the buyer text.` });
     }
   }
